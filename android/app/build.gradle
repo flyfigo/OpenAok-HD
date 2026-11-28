@@ -72,7 +72,8 @@ android {
     externalNativeBuild {
         cmake {
             path 'jni/CMakeLists.txt'
-            version '3.31.6'
+            // OPENAOK_CMAKE: another CMake (named by cmake.dir in local.properties).
+            version(System.getenv('OPENAOK_CMAKE') ?: '3.31.6')
         }
     }
 
@@ -80,4 +81,13 @@ android {
         abortOnError false
         checkReleaseBuilds false
     }
+}
+
+dependencies {
+    // vivo X Fold 6 half-fold mode: fold-state detection (FoldingFeature).
+    implementation 'androidx.window:window:1.4.0'
+    // WindowInfoTrackerCallbackAdapter lives in the window-java artifact.
+    implementation 'androidx.window:window-java:1.0.0'
+    // androidx.core.util.Consumer used by the window-java callback API.
+    implementation 'androidx.core:core:1.8.0'
 }

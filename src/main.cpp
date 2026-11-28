@@ -47,6 +47,7 @@
 #include "core/GameSetup.h"
 #include "core/Hotkeys.h"
 #include "core/InputManager.h"
+#include "thor/Thor.h"
 #include "core/Media.h"
 #include "core/Profile.h"
 #include "core/Rules.h"
@@ -1362,6 +1363,7 @@ GameEnd RunGame(HAL::Window& window, Rendering::Renderer& renderer, Core::GameSe
             }
             Core::InputManager::Get().ProcessEvent(event, *sim, renderer);
         }
+        if (session.role == Net::Role::Offline) speed_percent = Thor::Speed(speed_percent);   // the deck's faster/slower
         {
             SDL_Event down, up;
             if (ScriptedClick(down, up)) {
@@ -1823,6 +1825,7 @@ int main(int argc, char* argv[]) {
     // Played with the fingers as with a mouse (hal/Touch), and the back
     // gesture is Escape (hal/Window) rather than the end of the game.
     HAL::Touch::Enable();
+    HAL::Pad::Enable();   // a handheld's sticks and buttons (Thor AoK)
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
     if (const char* storage = SDL_AndroidGetInternalStoragePath()) {
         const std::string run = std::string(storage) + "/game/build";
@@ -1877,6 +1880,9 @@ int main(int argc, char* argv[]) {
     if (launch.verify_ticks > 0) {
         return Verify::Run(launch.verify_ticks);
     }
+    // THOR_DUAL=1 on a desktop: the top screen as the Thor shows it, with no
+    // interface (the deck itself needs Android's second screen).
+    if (std::getenv("THOR_DUAL") != nullptr) Thor::SetDual(true);
 
     // The menus open at their own 800x600; a game straight from the command
     // line at its own size, and the editor at its.
