@@ -1682,6 +1682,27 @@ GameEnd RunGame(HAL::Window& window, Rendering::Renderer& renderer, Core::GameSe
                 if (Core::InputManager::Get().ConsumeJustPlaced()) {
                     // The tap placed a building; it is not a move/select.
                 } else if (!Core::InputManager::Get().HasPendingOrder() &&
+                           Core::InputManager::Get().WorkSiteAt(*sim, renderer, tap_x, tap_y)) {
+                    // Selected workers tapping one of our own unfinished or
+                    // damaged buildings resume the job. Route it straight to
+                    // the right-button order path (which holds the build and
+                    // repair handling): SelectOwnAt and RightClick's own
+                    // select-on-tap gate would otherwise swallow the tap as
+                    // a selection change, so the job never resumes after an
+                    // interruption.
+                    SDL_Event down{}, up{};
+                    down.type = SDL_MOUSEBUTTONDOWN;
+                    down.button.button = SDL_BUTTON_RIGHT;
+                    down.button.state = SDL_PRESSED;
+                    down.button.clicks = 1;
+                    down.button.x = static_cast<Sint32>(tap_x);
+                    down.button.y = static_cast<Sint32>(tap_y);
+                    up = down;
+                    up.type = SDL_MOUSEBUTTONUP;
+                    up.button.state = SDL_RELEASED;
+                    Core::InputManager::Get().ProcessEvent(down, *sim, renderer);
+                    Core::InputManager::Get().ProcessEvent(up, *sim, renderer);
+                } else if (!Core::InputManager::Get().HasPendingOrder() &&
                            Core::InputManager::Get().SelectOwnAt(*sim, renderer, tap_x, tap_y)) {
                     // Tapping one of our own units/buildings always switches
                     // the selection -- in either world-button mode. Enemies,

@@ -31,6 +31,12 @@ public:
     // the point is empty ground, a resource, an enemy, or a waiting order is
     // choosing its target. x/y are window pixels, zoom included.
     bool SelectOwnAt(ECS::Simulation& sim, Rendering::Renderer& renderer, float x, float y);
+    // Touch: true when the tap is on one of the player's own buildings that
+    // still needs work (unfinished, or completed but damaged) and the
+    // selection has a worker who can work on it. Such a tap must reach the
+    // order path so the worker resumes building/repairing, not merely switch
+    // the selection to the building. x/y are window pixels, zoom included.
+    bool WorkSiteAt(ECS::Simulation& sim, Rendering::Renderer& renderer, float x, float y);
     // True while an order (patrol, garrison, build, ...) is waiting for a
     // target point, so a touch tap must place that target rather than select.
     bool HasPendingOrder() const { return pending_order != PendingOrder::None || placing_building || wall_drag; }

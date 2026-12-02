@@ -261,6 +261,22 @@ bool InputManager::SelectOwnAt(ECS::Simulation& sim, Rendering::Renderer& render
     }
 
     if (best == entt::null) return false;
+    // A resource that is also one of our units (a tamed sheep/turkey) is two
+    // things at once: with workers selected, tapping it is a gather/hunt order
+    // and must reach the command path; with no worker selected, tapping it is
+    // a selection, so the animal can then be herded (ordered to move). The
+    // native RightClick gate makes the same on_resource exception for orders.
+    if (registry.all_of<ECS::Components::Resource>(best)) {
+        auto crew = registry.view<ECS::Components::Selectable, ECS::Components::Worker,
+                                  ECS::Components::Owner>();
+        for (auto e : crew) {
+            if (!crew.get<ECS::Components::Selectable>(e).is_selected) continue;
+            if (crew.get<ECS::Components::Owner>(e).player_id != Core::LocalPlayer()) continue;
+            // A selected worker means this resource tap is a work order.
+            return false;
+        }
+        // Otherwise fall through: let the tamed animal be selected.
+    }
     const auto* owner = registry.try_get<ECS::Components::Owner>(best);
     if (owner == nullptr || owner->player_id != Core::LocalPlayer()) return false;
     if (!registry.all_of<ECS::Components::Selectable>(best)) return false;
@@ -270,6 +286,77 @@ bool InputManager::SelectOwnAt(ECS::Simulation& sim, Rendering::Renderer& render
     for (auto e : sel) sel.get<ECS::Components::Selectable>(e).is_selected = (e == best);
     Audio::Voices::Selected(registry, Core::LocalPlayer());
     return true;
+}
+
+bool InputManager::WorkSiteAt(ECS::Simulation& sim, Rendering::Renderer& renderer, float x,
+                              float y) {
+    // A tap on one of our own buildings that still needs work is an order, not
+    // a selection change: the selected villagers should resume building or
+    // mending it. Called before SelectOwnAt so such a tap is not swallowed as
+    // a mere "select this building". Enemies, resources, healthy buildings,
+    // and empty ground are left to the normal selection path.
+    auto& registry = sim.GetRegistry();
+
+    // The selection must contain at least one of our own workers who could do
+    // the work (a villager with no gathering job). Soldiers and monks only
+    // select; they never build or repair.
+    bool has_worker = false;
+    {
+        auto crew = registry.view<ECS::Components::Selectable, ECS::Components::Worker,
+                                  ECS::Components::Owner>();
+        for (auto e : crew) {
+            if (!crew.get<ECS::Components::Selectable>(e).is_selected) continue;
+            if (crew.get<ECS::Components::Owner>(e).player_id != Core::LocalPlayer()) continue;
+            if (crew.get<ECS::Components::Worker>(e).gatherer >= 0) continue;
+            has_worker = true;
+            break;
+        }
+    }
+    if (!has_worker) return false;
+
+    // Where the tap aims, in world space: the art under the finger, else the
+    // ground tile.
+    const float zoom = renderer.camera_zoom > 0.0f ? renderer.camera_zoom : 1.0f;
+    float click_x = 0.0f, click_y = 0.0f;
+    if (const entt::entity art = Rendering::EntityRenderer::PickAt(registry, x / zoom, y / zoom);
+        art != entt::null && ECS::Vision::Shows(registry, Core::LocalPlayer(), art) &&
+        registry.all_of<ECS::Components::Building>(art)) {
+        const auto& at = registry.get<ECS::Components::Transform>(art).position;
+        click_x = at.x.ToFloat();
+        click_y = at.y.ToFloat();
+    } else {
+        const auto wc = Rendering::Ground::Pick(
+            sim.GetGrid(), x / zoom + renderer.camera_x, y / zoom + renderer.camera_y);
+        click_x = static_cast<float>(wc.first);
+        click_y = static_cast<float>(wc.second);
+    }
+
+    // Only our own unfinished or damaged buildings count as a work site.
+    auto sites = registry.view<ECS::Components::Transform, ECS::Components::Building,
+                               ECS::Components::Identity, ECS::Components::Owner>();
+    for (auto site : sites) {
+        if (sites.get<ECS::Components::Owner>(site).player_id != Core::LocalPlayer()) continue;
+        if (!ECS::Vision::Shows(registry, Core::LocalPlayer(), site)) continue;
+        const auto& b = sites.get<ECS::Components::Building>(site);
+        const bool unfinished = b.state == ECS::Components::BuildingState::UnderConstruction;
+        bool damaged = false;
+        if (const auto* hp = registry.try_get<ECS::Components::Health>(site); hp != nullptr) {
+            damaged = b.state == ECS::Components::BuildingState::Complete &&
+                      hp->current_hp < hp->max_hp;
+        }
+        if (!unfinished && !damaged) continue;
+
+        const auto& t = sites.get<ECS::Components::Transform>(site);
+        const auto* info = Core::ConfigManager::Get().GetUnitInterface(
+            sites.get<ECS::Components::Identity>(site).unit_id);
+        const float footprint = (info && info->footprint > 0)
+                              ? static_cast<float>(info->footprint) : 1.0f;
+        const float dx = click_x - t.position.x.ToFloat();
+        const float dy = click_y - t.position.y.ToFloat();
+        const float reach = footprint * 0.5f + 0.75f;
+        if (dx * dx + dy * dy <= reach * reach) return true;
+    }
+    return false;
 }
 
 void InputManager::RightClick(ECS::Simulation& sim, Rendering::Renderer& renderer, float x,

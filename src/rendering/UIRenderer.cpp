@@ -404,22 +404,29 @@ void Bevel(SDL_Renderer* r, int x, int y, int w, int h, bool pressed) {
 // colour on top: unit icons carry player-coloured pixels the same way unit
 // sprites do.
 void DrawIcon(SDL_Renderer* sdl_r, uint32_t slp_id, int frame,
-              const SDL_Rect& dst, int player, uint8_t dim) {
+              const SDL_Rect& dst, int player, uint8_t dim,
+              SDL_Color tint = SDL_Color{255, 255, 255, 255}) {
     auto& graphics = HAL::GraphicCache::Get();
     const HAL::GraphicAtlas* atlas = graphics.GetInterfaceAtlas(slp_id);
     if (!atlas || frame < 0 || frame >= static_cast<int>(atlas->frames.size())) return;
     const SDL_Rect& src = atlas->frames[frame].rect;
     if (src.w == 0) return;
 
+    // Fold dim and tint into one colour modulation: default tint is white, so
+    // existing callers keep the plain dim they always had. A red tint marks a
+    // command the player cannot afford (the classic "unaffordable" look).
+    const Uint8 mod_r = static_cast<Uint8>(static_cast<int>(dim) * tint.r / 255);
+    const Uint8 mod_g = static_cast<Uint8>(static_cast<int>(dim) * tint.g / 255);
+    const Uint8 mod_b = static_cast<Uint8>(static_cast<int>(dim) * tint.b / 255);
     if (atlas->base) {
-        SDL_SetTextureColorMod(atlas->base, dim, dim, dim);
+        SDL_SetTextureColorMod(atlas->base, mod_r, mod_g, mod_b);
         SDL_RenderCopy(sdl_r, atlas->base, &src, &dst);
         SDL_SetTextureColorMod(atlas->base, 255, 255, 255);
     }
-    if (SDL_Texture* tint = graphics.GetInterfacePlayerLayer(slp_id, player)) {
-        SDL_SetTextureColorMod(tint, dim, dim, dim);
-        SDL_RenderCopy(sdl_r, tint, &src, &dst);
-        SDL_SetTextureColorMod(tint, 255, 255, 255);
+    if (SDL_Texture* player_layer = graphics.GetInterfacePlayerLayer(slp_id, player)) {
+        SDL_SetTextureColorMod(player_layer, mod_r, mod_g, mod_b);
+        SDL_RenderCopy(sdl_r, player_layer, &src, &dst);
+        SDL_SetTextureColorMod(player_layer, 255, 255, 255);
     }
 }
 
@@ -2996,8 +3003,14 @@ void DrawCommandPanel(SDL_Renderer* sdl_r, ECS::Simulation& sim, int win_w, int 
             DrawSpritePortrait(sdl_r, cmd.unit_id, icon_rect, LocalViewer())) {
             // Expansion unit whose classic command icon is missing or blank.
         } else {
+            // An affordable-but-unpayable command shows its icon in red, the
+            // classic look (the second-screen Thor deck does the same). A
+            // truly disabled command stays dimmed grey as before.
+            const SDL_Color tint = (cmd.enabled && !cmd.affordable)
+                                       ? SDL_Color{255, 90, 63, 255}
+                                       : SDL_Color{255, 255, 255, 255};
             DrawIcon(sdl_r, cmd.icon_slp, cmd.icon_frame, icon_rect, LocalViewer(),
-                     cmd.enabled ? 255 : 110);
+                     cmd.enabled ? 255 : 110, tint);
         }
         Bevel(sdl_r, x, y, cell_w, cell_h, pressed);
         // A number on the button's face -- a Market button's price: white at
